@@ -1,0 +1,7 @@
+# Normalise line endings to LF in the repository (the project is edited on Windows too).
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.ico binary
+*.exe binary

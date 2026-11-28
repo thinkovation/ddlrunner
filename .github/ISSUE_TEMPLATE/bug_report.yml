@@ -1,0 +1,41 @@
+name: Bug report
+description: Something doesn't work as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Do not paste connection strings, passwords, `.env` contents, hosts or full history/log files.**
+        Redact them first. Security problems: see SECURITY.md (private reporting), not a public issue.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the (redacted) script and options used, if relevant.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: ddlrunner version
+      description: Output of `ddlrunner -version`
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: OS, database engine and version
+      placeholder: "Windows 11, PostgreSQL 17.7"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log lines (redacted)
+      render: text

@@ -1,0 +1,604 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DDL Runner</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --panel: #fff; --border: #d9dce1; --text: #1d2330; --muted: #6b7280;
+    --accent: #2563eb; --ok: #15803d; --err: #b91c1c; --warn: #b45309; --skip: #6b7280;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; background: var(--bg); color: var(--text); }
+  header { display: flex; align-items: center; gap: 24px; padding: 12px 20px; background: #1d2330; color: #fff; }
+  header h1 { font-size: 17px; margin: 0; }
+  header.dev { background: #c2410c; }
+  #dev-banner { margin-left: auto; font-size: 13px; font-weight: 600; }
+  nav button { background: none; border: 0; color: #cbd5e1; font: inherit; padding: 6px 10px; cursor: pointer; border-radius: 4px; }
+  nav button.active { background: #334155; color: #fff; }
+  main { display: grid; grid-template-columns: 280px 1fr; gap: 16px; padding: 16px 20px; }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 14px; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 0 0 10px; }
+  .db { display: flex; align-items: flex-start; gap: 8px; padding: 8px 4px; border-bottom: 1px solid #eef0f3; }
+  .db:last-child { border-bottom: 0; }
+  .db label { flex: 1; cursor: pointer; }
+  .db .name { font-weight: 600; }
+  .db .meta { color: var(--muted); font-size: 12px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: #cbd5e1; margin-top: 5px; flex: none; }
+  .dot.ok { background: var(--ok); } .dot.err { background: var(--err); }
+  .badge { display: inline-block; font-size: 11px; font-weight: 600; padding: 0 6px; border-radius: 3px; background: #fee2e2; color: var(--err); margin-left: 4px; }
+  .options { margin-top: 16px; display: grid; gap: 6px; }
+  .options label { display: flex; gap: 6px; align-items: flex-start; cursor: pointer; }
+  .options small { color: var(--muted); display: block; }
+  textarea { width: 100%; min-height: 300px; resize: vertical; font: 13px/1.5 ui-monospace, Consolas, monospace; padding: 10px; border: 1px solid var(--border); border-radius: 4px; tab-size: 4; }
+  .actions { display: flex; gap: 8px; margin-top: 10px; align-items: center; }
+  button.btn { font: inherit; padding: 7px 16px; border-radius: 4px; border: 1px solid var(--border); background: #fff; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.danger { background: var(--err); border-color: var(--err); color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  .hint { color: var(--muted); font-size: 12px; margin-left: auto; }
+  #results { margin-top: 16px; display: grid; gap: 12px; }
+  .result { border: 1px solid var(--border); border-left-width: 5px; border-radius: 4px; padding: 10px 12px; background: #fff; }
+  .result.success { border-left-color: var(--ok); } .result.failed { border-left-color: var(--err); }
+  .result.rolled_back { border-left-color: var(--warn); } .result.skipped { border-left-color: var(--skip); }
+  .result-head { display: flex; gap: 10px; align-items: baseline; }
+  .status { font-weight: 700; text-transform: uppercase; font-size: 12px; }
+  .success .status, .st-ok { color: var(--ok); } .failed .status, .st-error { color: var(--err); }
+  .rolled_back .status { color: var(--warn); } .skipped .status, .st-not_run { color: var(--skip); }
+  .error { color: var(--err); white-space: pre-wrap; margin: 6px 0; }
+  .note { color: var(--warn); margin: 4px 0; }
+  details { margin-top: 6px; }
+  summary { cursor: pointer; color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 13px; }
+  td { border-top: 1px solid #eef0f3; padding: 5px 6px; vertical-align: top; }
+  td.sql pre { margin: 0; white-space: pre-wrap; font: 12px ui-monospace, Consolas, monospace; max-height: 140px; overflow: auto; }
+  td.num { color: var(--muted); width: 1%; white-space: nowrap; }
+  .banner { padding: 10px 12px; border-radius: 4px; background: #fee2e2; color: var(--err); }
+  .hidden { display: none !important; }
+  dialog#modal { border: 0; border-radius: 8px; padding: 0; width: min(540px, 92vw); color: var(--text);
+                 box-shadow: 0 20px 50px rgba(15, 23, 42, .35); }
+  dialog#modal[open] { animation: modal-pop .12s ease-out; }
+  @keyframes modal-pop { from { transform: scale(.97); opacity: 0; } }
+  dialog#modal::backdrop { background: rgba(15, 23, 42, .55); }
+  #modal-form { padding: 20px 22px 16px; }
+  #modal-title { margin: 0 0 12px; font-size: 17px; display: flex; align-items: center; gap: 8px; }
+  #modal-title .badge { margin: 0; }
+  #modal-body p { margin: 0 0 10px; }
+  #modal-body pre { background: #f8fafc; border: 1px solid var(--border); border-radius: 4px; padding: 8px;
+                    max-height: 160px; overflow: auto; font: 12px/1.45 ui-monospace, Consolas, monospace; white-space: pre-wrap; margin: 0 0 10px; }
+  #modal-body .kv { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; margin: 0 0 10px; font-size: 13px; }
+  #modal-body .kv span:nth-child(odd) { color: var(--muted); }
+  #modal-expect label { display: block; font-size: 13px; margin: 4px 0 6px; }
+  #modal-input { width: 100%; font: 14px ui-monospace, Consolas, monospace; padding: 7px 9px; border: 1px solid var(--border); border-radius: 4px; }
+  #modal-input:focus { outline: 2px solid var(--accent); border-color: transparent; }
+  #modal-input.match { outline-color: var(--ok); }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+  #history-view, #clones-view { padding: 16px 20px; }
+  .clone-form { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin-bottom: 8px; }
+  .clone-form select, .clone-form input[type=text] { font: inherit; padding: 5px 8px; border: 1px solid var(--border); border-radius: 4px; }
+  .clone-form input[type=text] { width: 260px; }
+  .clone { border: 1px solid var(--border); border-left-width: 5px; border-radius: 4px; padding: 10px 12px; margin-bottom: 10px; }
+  .clone.ready { border-left-color: var(--ok); } .clone.creating { border-left-color: var(--accent); }
+  .clone.failed, .clone.interrupted { border-left-color: var(--err); } .clone.stopped { border-left-color: var(--skip); }
+  .clone .head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+  .clone .head .btn { margin-left: auto; padding: 3px 10px; }
+  .st-creating { color: var(--accent); } .st-ready { color: var(--ok); } .st-failed, .st-interrupted { color: var(--err); } .st-stopped { color: var(--skip); }
+  .conn { display: grid; grid-template-columns: max-content minmax(0, 420px) max-content; gap: 4px 8px; align-items: center; margin-top: 8px; }
+  .conn label { color: var(--muted); font-size: 12px; }
+  .conn input { font: 12px ui-monospace, Consolas, monospace; padding: 3px 6px; border: 1px solid var(--border); border-radius: 3px; background: #f8fafc; }
+  .conn .btn { padding: 2px 8px; font-size: 12px; }
+  .dsn { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
+  .dsn code { background: #f1f5f9; padding: 3px 6px; border-radius: 3px; font-size: 12px; word-break: break-all; }
+  .dsn .btn { padding: 2px 8px; font-size: 12px; }
+  .hist { margin-bottom: 10px; }
+  .hist pre { background: #f8fafc; padding: 8px; border-radius: 4px; white-space: pre-wrap; font: 12px ui-monospace, Consolas, monospace; max-height: 240px; overflow: auto; }
+  .chip { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; margin-right: 6px; background: #eef0f3; }
+  .chip.success { background: #dcfce7; color: var(--ok); } .chip.failed { background: #fee2e2; color: var(--err); }
+  .backup { font-size: 12px; margin: 4px 0; }
+  .backup code { background: #f1f5f9; padding: 1px 4px; border-radius: 3px; word-break: break-all; }
+  .chip.rolled_back { background: #fef3c7; color: var(--warn); }
+</style>
+</head>
+<body>
+<header>
+  <h1>DDL Runner</h1>
+  <nav>
+    <button id="tab-run" class="active">Run</button>
+    <button id="tab-history">History</button>
+    <button id="tab-clones">Clones</button>
+  </nav>
+  <span id="dev-banner" class="hidden"></span>
+</header>
+
+<main id="run-view">
+  <aside class="panel">
+    <h2>Databases</h2>
+    <div id="dbs">Loading…</div>
+    <div class="options">
+      <h2 style="margin-top:8px">Options</h2>
+      <label><input type="checkbox" id="opt-tx" checked>
+        <span>Transaction<small>All-or-nothing per database (Postgres / SQL Server)</small></span></label>
+      <label><input type="checkbox" id="opt-dry">
+        <span>Dry run<small>Execute then roll back — validates the DDL without changing anything</small></span></label>
+      <label><input type="checkbox" id="opt-continue">
+        <span>Continue on error<small>Otherwise a failure stops the remaining databases</small></span></label>
+      <h2 style="margin-top:12px">Backup before running</h2>
+      <label><input type="checkbox" id="opt-bk-schema">
+        <span>Dump schema<small>pg_dump --schema-only → readable .sql</small></span></label>
+      <label><input type="checkbox" id="opt-bk-full">
+        <span>Dump full database<small>Schema + data, custom format → restore with pg_restore</small></span></label>
+      <small id="bk-status" class="meta"></small>
+    </div>
+  </aside>
+
+  <section>
+    <div class="panel">
+      <h2>DDL script</h2>
+      <textarea id="sql" spellcheck="false" placeholder="ALTER TABLE customers ADD COLUMN loyalty_tier text;&#10;CREATE INDEX idx_customers_tier ON customers (loyalty_tier);"></textarea>
+      <div class="actions">
+        <button class="btn" id="btn-preview">Preview statements</button>
+        <button class="btn primary" id="btn-run">Run</button>
+        <span class="hint">Ctrl+Enter to run · runs in order listed (top → bottom)</span>
+      </div>
+    </div>
+    <div id="results"></div>
+  </section>
+</main>
+
+<div id="clones-view" class="hidden">
+  <div class="panel">
+    <h2>Clone a database to a local container</h2>
+    <div id="clone-unavailable" class="banner hidden"></div>
+    <div class="clone-form">
+      <label>Source <select id="clone-source"></select></label>
+      <label><input type="radio" name="clone-mode" value="schema" checked> Schema only</label>
+      <label><input type="radio" name="clone-mode" value="full"> Schema + data</label>
+      <label>Image <input type="text" id="clone-image" placeholder="auto: matches the source's version"></label>
+      <button class="btn primary" id="btn-clone">Clone</button>
+    </div>
+    <small class="meta">Copies the database with your local pg_dump / pg_restore into a Docker container on this machine
+      (127.0.0.1 only). <strong>Schema + data copies every row</strong>, including production data. Treat clones accordingly.</small>
+    <div id="clone-msg"></div>
+  </div>
+  <div class="panel" style="margin-top:16px">
+    <h2>Local clones</h2>
+    <div id="clones">Loading…</div>
+  </div>
+</div>
+
+<div id="history-view" class="hidden">
+  <div class="panel" id="history">Loading…</div>
+</div>
+
+<dialog id="modal" aria-labelledby="modal-title">
+  <form id="modal-form" method="dialog">
+    <h3 id="modal-title"></h3>
+    <div id="modal-body"></div>
+    <div id="modal-expect" class="hidden">
+      <label for="modal-input">Type <strong id="modal-expect-name"></strong> to confirm:</label>
+      <input id="modal-input" type="text" autocomplete="off" spellcheck="false">
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn" id="modal-cancel">Cancel</button>
+      <button type="submit" class="btn primary" id="modal-ok">OK</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let databases = [];
+
+// modal() shows the in-page dialog and resolves true (confirmed) or false
+// (cancelled via the button, Esc, or a click on the backdrop).
+//   title, body (trusted HTML: escape any data with esc()), confirmText, cancelText,
+//   danger (red confirm button), expect (text the user must type first),
+//   alertOnly (no cancel button), focusConfirm (default focus on confirm instead of cancel)
+function modal({title, body = '', confirmText = 'OK', cancelText = 'Cancel', danger = false,
+                expect = null, alertOnly = false, focusConfirm = false}) {
+  const dlg = $('#modal'), ok = $('#modal-ok'), cancel = $('#modal-cancel'), input = $('#modal-input');
+  $('#modal-title').innerHTML = title;
+  $('#modal-body').innerHTML = body;
+  ok.textContent = confirmText;
+  ok.className = 'btn ' + (danger ? 'danger' : 'primary');
+  cancel.textContent = cancelText;
+  cancel.classList.toggle('hidden', alertOnly);
+  $('#modal-expect').classList.toggle('hidden', !expect);
+  input.value = '';
+  input.classList.remove('match');
+  if (expect) {
+    $('#modal-expect-name').textContent = expect;
+    ok.disabled = true;
+    input.oninput = () => {
+      const match = input.value.trim() === expect;
+      ok.disabled = !match;
+      input.classList.toggle('match', match);
+    };
+  } else {
+    ok.disabled = false;
+    input.oninput = null;
+  }
+  return new Promise(resolve => {
+    const finish = (value) => { dlg.close(); resolve(value); };
+    cancel.onclick = () => finish(false);
+    $('#modal-form').onsubmit = (e) => { e.preventDefault(); if (!ok.disabled) finish(true); };
+    dlg.oncancel = (e) => { e.preventDefault(); finish(alertOnly); };          // Esc
+    dlg.onclick = (e) => { if (e.target === dlg) finish(alertOnly); };          // backdrop
+    dlg.showModal();
+    (expect ? input : (alertOnly || focusConfirm ? ok : cancel)).focus();
+  });
+}
+let historyEntries = [];
+
+// api() calls the JSON API: GET when there's no body, POST when there is, or
+// any method via {method}. Errors throw an Error carrying .status and .data.
+async function api(path, body, {method} = {}) {
+  const init = {method: method || (body === undefined ? 'GET' : 'POST')};
+  if (body !== undefined) {
+    init.headers = {'Content-Type': 'application/json'};
+    init.body = JSON.stringify(body);
+  }
+  const res = await fetch(path, init);
+  const data = res.status === 204 ? {} : await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.error || res.statusText);
+    err.status = res.status;
+    err.data = data;
+    throw err;
+  }
+  return data;
+}
+
+async function loadDatabases() {
+  databases = await api('/api/databases');
+  const saved = JSON.parse(localStorage.getItem('ddl.selected') || 'null');
+  $('#dbs').innerHTML = databases.map(db => `
+    <div class="db">
+      <span class="dot" id="dot-${esc(db.name)}" title="checking…"></span>
+      <label>
+        <input type="checkbox" class="db-check" value="${esc(db.name)}"
+          ${(saved ? saved.includes(db.name) : !db.protected) ? 'checked' : ''}>
+        <span class="name">${esc(db.name)}</span>${db.protected ? '<span class="badge">PROTECTED</span>' : ''}
+        <div class="meta">${esc(db.driver)}${db.description ? ' · ' + esc(db.description) : ''}</div>
+      </label>
+    </div>`).join('');
+  document.querySelectorAll('.db-check').forEach(cb => cb.addEventListener('change', () => {
+    localStorage.setItem('ddl.selected', JSON.stringify(selected())); updateRunButton();
+  }));
+  updateRunButton();
+  databases.forEach(ping);
+  $('#clone-source').innerHTML = databases
+    .filter(d => d.dialect === 'postgres')
+    .map(d => `<option value="${esc(d.name)}">${esc(d.name)}</option>`).join('');
+}
+
+async function ping(db) {
+  const dot = document.getElementById('dot-' + db.name);
+  try {
+    const r = await api(`/api/databases/${encodeURIComponent(db.name)}/ping`);
+    dot.className = 'dot ' + (r.ok ? 'ok' : 'err');
+    dot.title = r.ok ? `connected (${r.latency_ms} ms)` : r.error;
+  } catch (e) { dot.className = 'dot err'; dot.title = e.message; }
+}
+
+const selected = () => [...document.querySelectorAll('.db-check:checked')].map(c => c.value);
+
+function updateRunButton() {
+  const dry = $('#opt-dry').checked;
+  const prot = databases.some(d => d.protected && selected().includes(d.name));
+  const btn = $('#btn-run');
+  btn.textContent = dry ? 'Dry run' : 'Run';
+  btn.className = 'btn ' + (prot && !dry ? 'danger' : 'primary');
+}
+
+function request() {
+  return {
+    sql: $('#sql').value,
+    databases: selected(),
+    transaction: $('#opt-tx').checked,
+    dry_run: $('#opt-dry').checked,
+    continue_on_error: $('#opt-continue').checked,
+    backup_schema: $('#opt-bk-schema').checked && !$('#opt-bk-schema').disabled,
+    backup_full: $('#opt-bk-full').checked && !$('#opt-bk-full').disabled,
+    confirmations: [],
+  };
+}
+
+function showError(msg) { $('#results').innerHTML = `<div class="banner">${esc(msg)}</div>`; }
+
+async function preview() {
+  try {
+    const previews = await api('/api/split', request());
+    $('#results').innerHTML = previews.map(p => `
+      <div class="result">
+        <div class="result-head"><strong>${esc(p.database)}</strong>
+          <span class="meta">${p.statements.length} statement(s)</span></div>
+        <table>${p.statements.map((s, i) => `<tr><td class="num">${i + 1}</td><td class="sql"><pre>${esc(s)}</pre></td></tr>`).join('')}</table>
+      </div>`).join('') || '<div class="banner">Select at least one database.</div>';
+  } catch (e) { showError(e.message); }
+}
+
+async function run() {
+  const req = request();
+  if (!req.sql.trim()) return showError('Enter some SQL first.');
+  if (!req.databases.length) return showError('Select at least one database.');
+  if (!req.dry_run) {
+    const order = databases.filter(d => req.databases.includes(d.name));
+    const backups = [req.backup_schema && 'schema', req.backup_full && 'full'].filter(Boolean).join(' + ') || 'none';
+    const lines = req.sql.trim().split('\n');
+    const preview = lines.slice(0, 12).join('\n') + (lines.length > 12 ? `\n… (${lines.length - 12} more lines)` : '');
+    for (const db of order.filter(d => d.protected)) {
+      const ok = await modal({
+        title: `Apply DDL to ${esc(db.name)}? <span class="badge">PROTECTED</span>`,
+        body: `
+          <p><strong>${esc(db.name)}</strong> is a protected database. This will change its schema.</p>
+          <div class="kv">
+            <span>Order</span><span>${order.map(d => d.protected ? `<strong>${esc(d.name)}</strong>` : esc(d.name)).join(' → ')}</span>
+            <span>Mode</span><span>${req.transaction ? 'transaction (all-or-nothing per database)' : '<strong>autocommit</strong> (no rollback on failure)'}</span>
+            <span>Backups</span><span>${esc(backups)}</span>
+            <span>On error</span><span>${req.continue_on_error ? '<strong>continue</strong> to later databases' : 'stop; later databases are skipped'}</span>
+          </div>
+          <pre>${esc(preview)}</pre>`,
+        confirmText: `Run on ${db.name}`,
+        danger: true,
+        expect: db.name,
+      });
+      if (!ok) return;
+      req.confirmations.push(db.name);
+    }
+  }
+  const btn = $('#btn-run');
+  btn.disabled = true; $('#btn-preview').disabled = true;
+  $('#results').innerHTML = '<div class="panel">Running…</div>';
+  try {
+    renderResults(await api('/api/execute', req));
+  } catch (e) { showError(e.message); }
+  finally { btn.disabled = false; $('#btn-preview').disabled = false; }
+}
+
+function renderResults(results) {
+  $('#results').innerHTML = results.map(r => {
+    const failedIdx = r.statements.findIndex(s => s.status === 'error');
+    return `
+    <div class="result ${esc(r.status)}">
+      <div class="result-head">
+        <strong>${esc(r.database)}</strong>
+        <span class="status">${esc(r.status.replace('_', ' '))}</span>
+        <span class="meta">${r.statements.filter(s => s.status === 'ok').length}/${r.statements.length} statements · ${r.duration_ms} ms</span>
+      </div>
+      ${r.error ? `<div class="error">${esc(r.error)}</div>` : ''}
+      ${(r.backups || []).map(renderBackup).join('')}
+      ${(r.notes || []).map(n => `<div class="note">⚠ ${esc(n)}</div>`).join('')}
+      ${failedIdx >= 0 ? `<pre class="error" style="font-size:12px">${esc(r.statements[failedIdx].sql)}</pre>` : ''}
+      <details>
+        <summary>Statements</summary>
+        <table>${r.statements.map((s, i) => `
+          <tr><td class="num">${i + 1}</td>
+              <td class="num st-${esc(s.status)}">${esc(s.status.replace('_', ' '))}</td>
+              <td class="sql"><pre>${esc(s.sql)}</pre>${s.error ? `<div class="error">${esc(s.error)}</div>` : ''}</td>
+              <td class="num">${s.status === 'not_run' ? '' : s.duration_ms + ' ms'}</td></tr>`).join('')}
+        </table>
+      </details>
+    </div>`;
+  }).join('');
+}
+
+function fmtBytes(n) {
+  if (n < 1024) return n + ' B';
+  const u = ['KB', 'MB', 'GB', 'TB']; let i = -1;
+  do { n /= 1024; i++; } while (n >= 1024 && i < u.length - 1);
+  return n.toFixed(1) + ' ' + u[i];
+}
+
+function renderBackup(b) {
+  return b.error
+    ? `<div class="backup error">✗ ${esc(b.kind)} dump failed: ${esc(b.error)}</div>`
+    : `<div class="backup">💾 ${esc(b.kind)} dump: <code>${esc(b.file)}</code> <span class="meta">(${fmtBytes(b.size_bytes || 0)}, ${b.duration_ms} ms)</span></div>`;
+}
+
+async function loadInfo() {
+  const info = await api('/api/info');
+  if (info.dev_mode) {
+    document.querySelector('header').classList.add('dev');
+    $('#dev-banner').textContent = 'DEV MODE: ' + info.dev_mode;
+    $('#dev-banner').classList.remove('hidden');
+    document.title = '[DEV] ' + document.title;
+  }
+  $('#clone-image').title = 'Leave blank to match the source version. Allowed: official postgres:<version>[-alpine]' +
+    ((info.clone_images || []).length ? ', ' + info.clone_images.join(', ') : '') + '.';
+  if (!info.clone_available) {
+    $('#clone-unavailable').textContent = 'Cloning is unavailable: ' + info.clone_error;
+    $('#clone-unavailable').classList.remove('hidden');
+    $('#btn-clone').disabled = true;
+  }
+  const st = $('#bk-status');
+  if (info.backup_available) {
+    st.textContent = `Saved to ${info.backup_dir}. Skipped for dry runs.`;
+    st.title = info.backup_tool;
+    ['#opt-bk-schema', '#opt-bk-full'].forEach(id => {
+      const el = $(id);
+      el.checked = localStorage.getItem('ddl' + id) === '1';
+      el.onchange = () => localStorage.setItem('ddl' + id, el.checked ? '1' : '0');
+    });
+  } else {
+    st.textContent = 'Unavailable: ' + info.backup_error;
+    st.style.color = 'var(--err)';
+    $('#opt-bk-schema').disabled = $('#opt-bk-full').disabled = true;
+  }
+}
+
+async function loadHistory() {
+  const el = $('#history');
+  try {
+    historyEntries = await api('/api/history');
+    el.innerHTML = '<h2>Recent activity</h2>' + (historyEntries.map((e, idx) => `
+      <div class="hist">
+        <div><strong>${esc(new Date(e.time).toLocaleString())}</strong>
+          <span class="meta">${esc(historyLabel(e))} · ${esc(e.remote_addr)}</span>
+          ${e.interrupted ? '<span class="chip failed" title="DDL Runner stopped before this finished; check the databases">interrupted: outcome unknown</span>' : ''}</div>
+        ${e.kind === 'execute' ? historyExecution(e, idx) : historyClone(e)}
+      </div>`).join('') || '<p class="meta">No activity yet.</p>');
+  } catch (e) { el.innerHTML = `<div class="banner">${esc(e.message)}</div>`; }
+}
+
+function historyLabel(e) {
+  if (e.kind === 'clone') return 'clone';
+  if (e.kind === 'clone_remove') return 'clone removed';
+  return e.dry_run ? 'dry run' : e.transaction ? 'transaction' : 'autocommit';
+}
+
+function historyExecution(e, idx) {
+  const results = e.results || [];
+  const pending = results.length ? [] : (e.databases || []);   // interrupted: only the targets are known
+  return `
+    <div>${results.map(r => `<span class="chip ${esc(r.status)}" title="${esc(r.error)}">${esc(r.database)}: ${esc(r.status.replace('_', ' '))}${(r.backups || []).some(b => b.file) ? ' 💾' : ''}</span>`).join('')}
+      ${pending.map(d => `<span class="chip">${esc(d)}: ?</span>`).join('')}</div>
+    ${results.flatMap(r => (r.backups || []).map(b => ({...b, db: r.database}))).map(b =>
+      `<div class="backup">${esc(b.db)}: ${b.error ? `<span class="error">${esc(b.kind)} dump failed</span>` : `${esc(b.kind)} → <code>${esc(b.file)}</code>`}</div>`).join('')}
+    <details><summary>SQL</summary><pre>${esc(e.sql)}</pre>
+      <button class="btn" onclick="reuse(${idx})">Load into editor</button></details>`;
+}
+
+function historyClone(e) {
+  const c = e.clone || {};
+  const status = e.interrupted ? '' : `<span class="chip ${c.status === 'ready' ? 'success' : c.status === 'failed' ? 'failed' : ''}" title="${esc(c.error)}">${esc(c.status)}</span>`;
+  return `<div>${status} <strong>${esc(c.source)}</strong>
+    <span class="meta">${c.mode === 'full' ? 'schema + data' : c.mode === 'schema' ? 'schema only' : ''}${c.image ? ' · ' + esc(c.image) : ''} · ${esc(c.container)}</span></div>
+    ${c.error ? `<div class="error">${esc(c.error)}</div>` : ''}`;
+}
+
+function reuse(idx) { const sql = historyEntries[idx].sql; $('#sql').value = sql; localStorage.setItem('ddl.sql', sql); switchTab('run'); }
+
+function switchTab(tab) {
+  for (const t of ['run', 'history', 'clones']) {
+    $(`#${t}-view`).classList.toggle('hidden', tab !== t);
+    $(`#tab-${t}`).classList.toggle('active', tab === t);
+  }
+  if (tab === 'history') loadHistory();
+  if (tab === 'clones') loadClones();
+}
+
+// ---- Clones ----
+let cloneList = [];
+let cloneTimer = null;
+
+async function loadClones() {
+  const el = $('#clones');
+  clearTimeout(cloneTimer);
+  try {
+    cloneList = await api('/api/clones');
+    el.innerHTML = cloneList.map((c, i) => `
+      <div class="clone ${esc(c.status)}">
+        <div class="head">
+          <strong>${esc(c.source)}</strong>
+          <span class="status st-${esc(c.status)}">${esc(c.status)}</span>
+          <span class="meta">${c.mode === 'full' ? 'schema + data' : 'schema only'}${c.image ? ' · ' + esc(c.image) : ''}${c.database ? ' · db ' + esc(c.database) : ''}${c.created ? ' · created ' + esc(new Date(c.created).toLocaleString()) : ''}</span>
+          ${c.status === 'creating' ? '' : `<button class="btn" onclick="removeClone(${i})">${c.status === 'failed' ? 'Dismiss' : 'Remove'}</button>`}
+        </div>
+        ${c.step ? `<div class="meta">${c.status === 'creating' ? '⏳ ' : ''}${esc(c.step)}</div>` : ''}
+        ${c.error ? `<div class="error">${esc(c.error)}</div>` : ''}
+        ${c.dsn ? `
+          <div class="conn">
+            ${[['Server', 'host'], ['Port', 'port'], ['Database', 'database'], ['User', 'user'], ['Password', 'password'], ['URL', 'dsn']].map(([label, key]) => `
+              <label>${label}</label>
+              <input type="text" readonly value="${esc(c[key])}" onfocus="this.select()">
+              <button class="btn" onclick="copyText(cloneList[${i}]['${key}'], this)">Copy</button>`).join('')}
+          </div>` : ''}
+        ${(c.warnings || []).length ? `<details><summary>${c.warnings.length} restore warning(s)</summary>
+          ${c.warnings.map(w => `<div class="note">${esc(w)}</div>`).join('')}</details>` : ''}
+        <div class="meta" style="font-size:12px">container ${esc(c.name)}</div>
+      </div>`).join('') || '<p class="meta">No clones yet.</p>';
+    if (cloneList.some(c => c.status === 'creating') && !$('#clones-view').classList.contains('hidden')) {
+      cloneTimer = setTimeout(loadClones, 2000);
+    }
+  } catch (e) { el.innerHTML = `<div class="banner">${esc(e.message)}</div>`; }
+}
+
+async function startClone(replace = false, confirmation = '') {
+  const body = {
+    source: $('#clone-source').value,
+    mode: document.querySelector('input[name=clone-mode]:checked').value,
+    image: $('#clone-image').value.trim(),
+    replace,
+    confirmation,
+  };
+  const src = databases.find(d => d.name === body.source);
+  if (src && src.protected && !confirmation) {
+    const ok = await modal({
+      title: `Clone ${esc(src.name)} to this machine? <span class="badge">PROTECTED</span>`,
+      body: `<p>This copies <strong>${body.mode === 'full' ? 'the schema and every row' : 'the schema'}</strong> of the
+             protected database <strong>${esc(src.name)}</strong> into a local Docker container.</p>
+             ${body.mode === 'full' ? '<p>Full clones contain production data. Follow your data-handling rules.</p>' : ''}`,
+      confirmText: `Clone ${src.name}`,
+      danger: body.mode === 'full',
+      expect: src.name,
+    });
+    if (!ok) return;
+    return startClone(replace, src.name);
+  }
+  const msg = $('#clone-msg');
+  msg.innerHTML = '';
+  try {
+    await api('/api/clones', body);
+  } catch (e) {
+    if (e.status === 409 && e.data && e.data.exists && !replace) return confirmReplace(e.message, confirmation);
+    msg.innerHTML = `<div class="banner" style="margin-top:8px">${esc(e.message)}</div>`;
+    return;
+  }
+  loadClones();
+}
+
+async function confirmReplace(message, confirmation) {
+  const ok = await modal({
+    title: 'Replace existing clone?',
+    body: `<p>${esc(message)}.</p>
+           <p>The existing clone stays usable while the new one is built. When it's ready, the old one is
+           deleted and the new one gets a <strong>new port and password</strong>.</p>`,
+    confirmText: 'Replace',
+    focusConfirm: true,
+  });
+  if (ok) return startClone(true, confirmation);
+}
+
+async function removeClone(i) {
+  const c = cloneList[i];
+  if (c.status !== 'failed' && !await modal({
+    title: `Remove the clone of ${esc(c.source)}?`,
+    body: `<p>This deletes container <code>${esc(c.name)}</code> and <strong>all of its data</strong>.
+           Anything connected to it (DBeaver, your app) will lose its connection.</p>`,
+    confirmText: 'Remove clone',
+    danger: true,
+  })) return;
+  try {
+    await api('/api/clones/' + encodeURIComponent(c.name), undefined, {method: 'DELETE'});
+  } catch (e) {
+    await modal({title: "Couldn't remove the clone", body: `<p>${esc(e.message)}</p>`, alertOnly: true});
+  }
+  loadClones();
+}
+
+async function copyText(text, btn) {
+  await navigator.clipboard.writeText(text);
+  const old = btn.textContent; btn.textContent = 'Copied'; setTimeout(() => btn.textContent = old, 1200);
+}
+
+$('#tab-run').onclick = () => switchTab('run');
+$('#tab-history').onclick = () => switchTab('history');
+$('#tab-clones').onclick = () => switchTab('clones');
+$('#btn-clone').onclick = () => startClone();
+$('#btn-preview').onclick = preview;
+$('#btn-run').onclick = run;
+$('#opt-dry').onchange = updateRunButton;
+$('#sql').value = localStorage.getItem('ddl.sql') || '';
+$('#sql').addEventListener('input', e => localStorage.setItem('ddl.sql', e.target.value));
+$('#sql').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); run(); }
+  if (e.key === 'Tab') { e.preventDefault(); document.execCommand('insertText', false, '    '); }
+});
+loadInfo().catch(e => { $('#bk-status').textContent = e.message; });
+loadDatabases().catch(e => { $('#dbs').innerHTML = `<div class="banner">${esc(e.message)}</div>`; });
+</script>
+</body>
+</html>

@@ -1,0 +1,72 @@
+# =====================================================================
+# Secrets and local configuration: never commit these.
+# Templates (connections.example.yaml, .env.example) ARE committed.
+# =====================================================================
+
+# Connection config (hosts, users, sometimes passwords)
+connections.yaml
+connections.*.yaml
+!connections.example.yaml
+*.local.yaml
+
+# Environment files
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# PostgreSQL client credential files
+.pgpass
+pgpass.conf
+
+# TLS keys/certificates (e.g. sslrootcert / sslcert / sslkey referenced from DSNs)
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+
+# =====================================================================
+# Data produced at runtime (may contain production schema or data)
+# =====================================================================
+
+# Audit logs (contain executed SQL and client addresses)
+ddl_history*.jsonl
+
+# Pre-DDL backups and dumps
+backups/
+backups-*/
+*.dump
+
+# =====================================================================
+# Build output
+# =====================================================================
+/ddlrunner
+/ddlrunner-*
+*.exe
+*.exe~
+*.exe.new
+/dist/
+/bin/
+
+# Go test / profiling artifacts
+*.test
+*.out
+*.prof
+/coverage.*
+
+# =====================================================================
+# Editor, OS and tool clutter
+# =====================================================================
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Personal agent notes and settings (shared .claude/settings.json may be committed)
+.claude/settings.local.json
+CLAUDE.local.md
+AGENTS.local.md

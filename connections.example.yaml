@@ -1,0 +1,48 @@
+# Copy to connections.yaml and fill in real values.
+#
+# Databases run in the order listed, so keep production LAST: if a script
+# fails on dev or test, it never reaches production (unless "Continue on
+# error" is ticked).
+#
+# Any ${VAR} in a dsn is replaced from the environment, so passwords don't
+# have to live in this file.
+
+listen: 127.0.0.1:8080          # no authentication - keep this on localhost
+run_timeout: 5m                 # max time for a whole script on one database
+history_file: ddl_history.jsonl # audit log of every execution
+
+# Optional pre-DDL backups (tick "Dump schema" / "Dump full database" in the UI).
+backup_dir: backups             # one sub-folder per database
+backup_timeout: 30m             # max time for a single pg_dump / pg_restore
+# docker_path: docker            # optional: docker CLI for clones and dev mode (auto-detected)
+# clone_images: ["postgis/postgis:*"]   # extra images allowed for clones (official postgres:* always allowed)
+
+# Listening beyond 127.0.0.1 is refused (there is no authentication). Only behind an authenticating proxy:
+# allow_remote: true
+# allowed_hosts: [ddlrunner.internal.example]
+# pg_dump_path: C:\Program Files\PostgreSQL\16\bin\pg_dump.exe
+#   Optional: by default pg_dump is looked up on PATH, then (on Windows) in
+#   C:\Program Files\PostgreSQL\<newest>\bin. pg_dump's version must be >= the
+#   server's major version. Only standard libpq DSN parameters (sslmode,
+#   connect_timeout, application_name, ...) are allowed in a dsn used for dumps.
+
+databases:
+  - name: dev
+    driver: postgres            # postgres | mysql | sqlserver
+    description: Development
+    dsn: postgres://app:${DEV_DB_PASSWORD}@dev-db.internal:5432/app?sslmode=disable
+
+  - name: test
+    driver: postgres
+    description: Test / QA
+    dsn: postgres://app:${TEST_DB_PASSWORD}@test-db.internal:5432/app?sslmode=require
+
+  - name: production
+    driver: postgres
+    description: Production
+    protected: true             # must type the name to confirm a real run
+    dsn: postgres://app:${PROD_DB_PASSWORD}@prod-db.internal:5432/app?sslmode=require
+
+# DSN formats for other drivers:
+#   mysql:     app:${PW}@tcp(host:3306)/app?parseTime=true
+#   sqlserver: sqlserver://app:${PW}@host:1433?database=app
