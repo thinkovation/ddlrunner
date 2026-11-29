@@ -7,7 +7,7 @@
 # Any ${VAR} in a dsn is replaced from the environment, so passwords don't
 # have to live in this file.
 
-listen: 127.0.0.1:8080          # no authentication - keep this on localhost
+listen: 127.0.0.1:8970          # no authentication - keep this on localhost. PORT in .env overrides the port
 run_timeout: 5m                 # max time for a whole script on one database
 history_file: ddl_history.jsonl # audit log of every execution
 

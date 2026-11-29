@@ -8,10 +8,12 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -28,7 +30,7 @@ func main() {
 
 func run() error {
 	cfgPath := flag.String("config", "connections.yaml", "path to the connections config file")
-	addr := flag.String("addr", "", "listen address (overrides 'listen' in the config)")
+	addr := flag.String("addr", "", "exact listen address (overrides 'listen' and PORT; no fallback to the next port)")
 	dev := flag.Bool("dev", false, "dev mode: ignore the config and run against scratch Postgres databases in a Docker container")
 	devImage := flag.String("dev-image", "postgres:16-alpine", "dev mode: Postgres image (match your production major version)")
 	devPort := flag.Int("dev-port", 55432, "dev mode: host port for the container (bound to 127.0.0.1)")
@@ -63,7 +65,10 @@ func run() error {
 	if *dev {
 		listen := *addr
 		if listen == "" {
-			listen = "127.0.0.1:8080"
+			var err error
+			if listen, err = applyPortEnv(defaultListen); err != nil {
+				return err
+			}
 		}
 		var err error
 		devEnv, cfg, err = StartDevEnv(ctx, DevOptions{
@@ -80,6 +85,8 @@ func run() error {
 		}
 		if *addr != "" {
 			cfg.Listen = *addr
+		} else if cfg.Listen, err = applyPortEnv(cfg.Listen); err != nil {
+			return err
 		}
 	}
 
@@ -92,6 +99,22 @@ func run() error {
 	}
 	if warning != "" {
 		log.Print(warning)
+	}
+
+	// Bind now, before the server is built, so cfg.Listen (used by the Host
+	// allowlist) reflects the port actually in use. An explicit -addr is exact;
+	// otherwise a busy port falls back to the next one, up to portFallbacks times.
+	fallbacks := portFallbacks
+	if *addr != "" {
+		fallbacks = 0
+	}
+	ln, err := listenWithFallback(cfg.Listen, fallbacks)
+	if err != nil {
+		return err
+	}
+	defer ln.Close()
+	if host, _, err := net.SplitHostPort(cfg.Listen); err == nil {
+		cfg.Listen = net.JoinHostPort(host, strconv.Itoa(ln.Addr().(*net.TCPAddr).Port))
 	}
 
 	if *pgDump != "" {
@@ -114,7 +137,7 @@ func run() error {
 	serveErr := make(chan error, 1)
 	go func() {
 		log.Printf("ddlrunner %s listening on http://%s (%d databases configured)", appVersion(), cfg.Listen, len(cfg.Databases))
-		serveErr <- httpSrv.ListenAndServe()
+		serveErr <- httpSrv.Serve(ln)
 	}()
 
 	select {

@@ -209,7 +209,7 @@ clones only as long as necessary, and follow your organisation's data-handling p
 ## Dev mode
 
 ```bash
-ddlrunner -dev [-dev-seed FILE] [-dev-image postgres:16-alpine] [-dev-port 55432] [-addr 127.0.0.1:8080]
+ddlrunner -dev [-dev-seed FILE] [-dev-image postgres:16-alpine] [-dev-port 55432] [-addr 127.0.0.1:8970]
 ```
 
 | Step | What happens |

@@ -4,7 +4,7 @@ The web UI is a thin client over this JSON API. You can script against it too, e
 with `curl` from CI on the same host. **The API has no authentication.** See
 [design.md](design.md#security-model).
 
-- Base URL: `http://127.0.0.1:8080` (see `listen` / `-addr`)
+- Base URL: `http://127.0.0.1:8970` (see `listen` / `PORT` / `-addr`; if the port was busy at startup the log shows the one actually used)
 - Request bodies: JSON, max **10 MiB**
 - Errors: non-2xx status with body `{"error": "message"}` (`400` invalid request, `404` not found,
   `409` conflict, `503` a required tool is unavailable)
@@ -124,7 +124,7 @@ procedure/function/trigger definition). Such a request is rejected with `400` be
 backstop, the runner also checks after every statement that its transaction is still open, and stops if not.
 
 ```bash
-curl -s -X POST http://127.0.0.1:8080/api/execute \
+curl -s -X POST http://127.0.0.1:8970/api/execute \
   -H 'Content-Type: application/json' \
   -d '{
         "sql": "ALTER TABLE customers ADD COLUMN tier text;",
@@ -266,7 +266,7 @@ Starts building a clone **in the background** and returns immediately. Poll
 `image`, if given, must be an official `postgres:<version>[-alpine]` image or match a `clone_images` pattern.
 
 ```bash
-curl -s -X POST http://127.0.0.1:8080/api/clones -H 'Content-Type: application/json' \
+curl -s -X POST http://127.0.0.1:8970/api/clones -H 'Content-Type: application/json' \
   -d '{"source": "production", "mode": "schema"}'
 ```
 
