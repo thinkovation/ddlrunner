@@ -29,7 +29,8 @@ target `127.0.0.1`/`localhost`. Responses carry `Content-Security-Policy`, `X-Fr
 | `GET` | `/api/databases/{name}/ping` | Connectivity check |
 | `POST` | `/api/split` | Preview statement splitting |
 | `POST` | `/api/execute` | Run a script |
-| `GET` | `/api/history` | Recent executions |
+| `POST` | `/api/dumps` | Dump one database now (no DDL) |
+| `GET` | `/api/history` | Recent executions, dumps and clone actions |
 | `GET` | `/api/clones` | Local clone containers and clone jobs |
 | `POST` | `/api/clones` | Start cloning a database into a container |
 | `DELETE` | `/api/clones/{name}` | Remove a clone (or dismiss a failed job) |
@@ -210,8 +211,8 @@ The run is **not** cancelled if the client disconnects; it completes and is reco
 
 ## `GET /api/history`
 
-The newest **100** activity entries, newest first. `kind` is `execute`, `clone` or `clone_remove`.
-Executions and clones are written twice with the same `id` (`event: "started"` before anything happens,
+The newest **100** activity entries, newest first. `kind` is `execute`, `dump`, `clone` or `clone_remove`.
+Executions, dumps and clones are written twice with the same `id` (`event: "started"` before anything happens,
 `"finished"` at the end); this endpoint merges each pair. An entry that only ever started (DDL Runner was
 killed or crashed) has `"interrupted": true`, and for executions only `databases` (the targets) is known.
 
@@ -245,8 +246,61 @@ A clone entry:
            "container": "ddlrunner-clone-production", "status": "ready"}}
 ```
 
+A dump entry (`dump_kind` is `schema` or `full`; `results` has one entry with `status` `success` or `failed`):
+
+```json
+{"id": "…", "kind": "dump", "event": "finished", "time": "…", "remote_addr": "127.0.0.1:51250",
+ "databases": ["production"], "dump_kind": "full",
+ "results": [{"database": "production", "status": "success",
+              "backups": [{"kind": "full", "file": "…", "size_bytes": 5123456, "duration_ms": 4100}]}]}
+```
+
 The underlying records are stored one per line in `history_file`. Entries written by older versions
 (no `id`/`kind`) are treated as finished executions.
+
+---
+
+## `POST /api/dumps`
+
+Runs `pg_dump` on one database **now**, with no DDL, and waits for it to finish. The file is written to
+`backup_dir` exactly like a pre-DDL backup (same names and formats).
+
+```json
+{"database": "production", "kind": "full", "confirmation": "production"}
+```
+
+| Field | Description |
+|---|---|
+| `database` | A configured **Postgres** database. |
+| `kind` | `schema` (plain SQL, schema only) or `full` (custom format, schema + data). |
+| `confirmation` | Required for protected databases: the database's name. |
+
+### Response `200`
+
+Returned whether or not `pg_dump` succeeded; check `error`.
+
+```json
+{"database": "production", "kind": "full", "file": "/srv/ddlrunner/backups/production/20261129-101500_production_full.dump",
+ "size_bytes": 5123456, "duration_ms": 4100}
+```
+
+```json
+{"database": "dev", "kind": "schema", "duration_ms": 35, "error": "pg_dump failed: …"}
+```
+
+### Errors
+
+| Status | When |
+|---|---|
+| `400` | Invalid JSON, unknown database, `kind` not `schema`/`full`, a non-Postgres database, or a protected database without `confirmation` (`"database production is protected: confirmation required"`). |
+| `409` | Another dump is in progress (`"another dump is already in progress"`). Dumps don't block DDL runs or clones. |
+
+The dump is **not** cancelled if the client disconnects; it's bounded by `backup_timeout` and recorded in history.
+
+```bash
+curl -s -X POST http://127.0.0.1:8970/api/dumps -H 'Content-Type: application/json' \
+  -d '{"database":"dev","kind":"schema"}'
+```
 
 ---
 

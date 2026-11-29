@@ -107,6 +107,7 @@
     <button id="tab-run" class="active">Run</button>
     <button id="tab-history">History</button>
     <button id="tab-clones">Clones</button>
+    <button id="tab-dump">Dump</button>
   </nav>
   <span id="dev-banner" class="hidden"></span>
 </header>
@@ -164,6 +165,23 @@
   <div class="panel" style="margin-top:16px">
     <h2>Local clones</h2>
     <div id="clones">Loading…</div>
+  </div>
+</div>
+
+<div id="dump-view" class="hidden">
+  <div class="panel">
+    <h2>Dump a database</h2>
+    <div id="dump-unavailable" class="banner hidden"></div>
+    <div class="clone-form">
+      <label>Database <select id="dump-source"></select></label>
+      <label><input type="radio" name="dump-kind" value="schema" checked> Schema only</label>
+      <label><input type="radio" name="dump-kind" value="full"> Schema + data</label>
+      <button class="btn primary" id="btn-dump">Dump</button>
+    </div>
+    <small class="meta">Runs pg_dump now, with no DDL involved. Schema only → readable <code>.sql</code>;
+      schema + data → custom format, restore with pg_restore. <strong>Schema + data copies every row</strong>
+      to this machine. <span id="dump-dir"></span></small>
+    <div id="dump-results"></div>
   </div>
 </div>
 
@@ -269,6 +287,8 @@ async function loadDatabases() {
   }));
   updateRunButton();
   databases.forEach(ping);
+  $('#dump-source').innerHTML = databases.filter(d => d.dialect === 'postgres')
+    .map(d => `<option value="${esc(d.name)}">${esc(d.name)}${d.protected ? ' (protected)' : ''}</option>`).join('');
   $('#clone-source').innerHTML = databases
     .filter(d => d.dialect === 'postgres')
     .map(d => `<option value="${esc(d.name)}">${esc(d.name)}</option>`).join('');
@@ -413,6 +433,13 @@ async function loadInfo() {
     $('#clone-unavailable').classList.remove('hidden');
     $('#btn-clone').disabled = true;
   }
+  if (info.backup_available) {
+    $('#dump-dir').textContent = `Saved to ${info.backup_dir}.`;
+  } else {
+    $('#dump-unavailable').textContent = 'Dumps are unavailable: ' + info.backup_error;
+    $('#dump-unavailable').classList.remove('hidden');
+    $('#btn-dump').disabled = true;
+  }
   const st = $('#bk-status');
   if (info.backup_available) {
     st.textContent = `Saved to ${info.backup_dir}. Skipped for dry runs.`;
@@ -438,7 +465,7 @@ async function loadHistory() {
         <div><strong>${esc(new Date(e.time).toLocaleString())}</strong>
           <span class="meta">${esc(historyLabel(e))} · ${esc(e.remote_addr)}</span>
           ${e.interrupted ? '<span class="chip failed" title="DDL Runner stopped before this finished; check the databases">interrupted: outcome unknown</span>' : ''}</div>
-        ${e.kind === 'execute' ? historyExecution(e, idx) : historyClone(e)}
+        ${e.kind === 'execute' ? historyExecution(e, idx) : e.kind === 'dump' ? historyDump(e) : historyClone(e)}
       </div>`).join('') || '<p class="meta">No activity yet.</p>');
   } catch (e) { el.innerHTML = `<div class="banner">${esc(e.message)}</div>`; }
 }
@@ -446,6 +473,7 @@ async function loadHistory() {
 function historyLabel(e) {
   if (e.kind === 'clone') return 'clone';
   if (e.kind === 'clone_remove') return 'clone removed';
+  if (e.kind === 'dump') return e.dump_kind === 'full' ? 'dump (schema + data)' : 'dump (schema only)';
   return e.dry_run ? 'dry run' : e.transaction ? 'transaction' : 'autocommit';
 }
 
@@ -469,10 +497,17 @@ function historyClone(e) {
     ${c.error ? `<div class="error">${esc(c.error)}</div>` : ''}`;
 }
 
+function historyDump(e) {
+  const r = (e.results || [])[0];
+  if (!r) return `<div><span class="chip">${esc((e.databases || []).join(', '))}: ?</span></div>`;
+  return `<div><span class="chip ${esc(r.status)}" title="${esc(r.error)}">${esc(r.database)}: ${esc(r.status)}</span></div>
+    ${(r.backups || []).map(renderBackup).join('')}`;
+}
+
 function reuse(idx) { const sql = historyEntries[idx].sql; $('#sql').value = sql; localStorage.setItem('ddl.sql', sql); switchTab('run'); }
 
 function switchTab(tab) {
-  for (const t of ['run', 'history', 'clones']) {
+  for (const t of ['run', 'history', 'clones', 'dump']) {
     $(`#${t}-view`).classList.toggle('hidden', tab !== t);
     $(`#tab-${t}`).classList.toggle('active', tab === t);
   }
@@ -579,6 +614,44 @@ async function removeClone(i) {
   loadClones();
 }
 
+// ---- Dumps ----
+async function startDump(confirmation = '') {
+  const body = {
+    database: $('#dump-source').value,
+    kind: document.querySelector('input[name=dump-kind]:checked').value,
+    confirmation,
+  };
+  if (!body.database) return;
+  const src = databases.find(d => d.name === body.database);
+  if (src && src.protected && !confirmation) {
+    const ok = await modal({
+      title: `Dump ${esc(src.name)}? <span class="badge">PROTECTED</span>`,
+      body: `<p>This writes <strong>${body.kind === 'full' ? 'the schema and every row' : 'the schema'}</strong> of the
+             protected database <strong>${esc(src.name)}</strong> to a file on this machine.</p>
+             ${body.kind === 'full' ? '<p>Full dumps contain production data. Follow your data-handling rules.</p>' : ''}`,
+      confirmText: `Dump ${src.name}`,
+      danger: body.kind === 'full',
+      expect: src.name,
+    });
+    if (!ok) return;
+    return startDump(src.name);
+  }
+  const out = $('#dump-results'), btn = $('#btn-dump');
+  btn.disabled = true;
+  const pending = document.createElement('div');
+  pending.className = 'backup meta';
+  pending.textContent = `⏳ Dumping ${body.database} (${body.kind === 'full' ? 'schema + data' : 'schema only'})…`;
+  out.prepend(pending);
+  try {
+    const r = await api('/api/dumps', body);
+    pending.outerHTML = `<div><strong>${esc(r.database)}</strong> ${renderBackup(r)}</div>`;
+  } catch (e) {
+    pending.outerHTML = `<div class="banner" style="margin-top:8px">${esc(e.message)}</div>`;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 async function copyText(text, btn) {
   await navigator.clipboard.writeText(text);
   const old = btn.textContent; btn.textContent = 'Copied'; setTimeout(() => btn.textContent = old, 1200);
@@ -587,6 +660,8 @@ async function copyText(text, btn) {
 $('#tab-run').onclick = () => switchTab('run');
 $('#tab-history').onclick = () => switchTab('history');
 $('#tab-clones').onclick = () => switchTab('clones');
+$('#tab-dump').onclick = () => switchTab('dump');
+$('#btn-dump').onclick = () => startDump();
 $('#btn-clone').onclick = () => startClone();
 $('#btn-preview').onclick = preview;
 $('#btn-run').onclick = run;
