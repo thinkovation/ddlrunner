@@ -94,6 +94,7 @@ Then press Ctrl+C in the DDL Runner terminal and confirm the container is gone:
 | Seed from SQL | `-dev-seed <x>_schema.sql` | Tables exist in all three DBs |
 | Crash recovery | Kill the process hard, start `-dev` again | Log: `removing leftover container ddlrunner-dev` |
 | Foreign container protection | `docker run -d --name ddlrunner-dev postgres:16-alpine sleep 600`, then `-dev` | Refuses to start; foreign container still running. Remove it afterwards **by its ID**. |
+| On-demand dump | `curl -s -X POST $B/api/dumps -H 'Content-Type: application/json' -d '{"database":"production","kind":"full","confirmation":"production"}'` | `file` set, file exists; without `confirmation` → `400`; History shows a `dump` entry |
 | Backup failure blocks DDL | Add a database whose DSN points to a non-existent DB (normal mode), tick a backup | That DB `failed` with `backup failed, DDL not run`; later DBs `skipped`; no partial file |
 
 ### Clone checks

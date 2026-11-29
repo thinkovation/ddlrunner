@@ -30,6 +30,7 @@ run in an audit log.
 - [Configuration (`connections.yaml`)](#configuration-connectionsyaml)
 - [Using the web UI](#using-the-web-ui)
 - [Pre-DDL backups](#pre-ddl-backups)
+- [Dumps on demand](#dumps-on-demand)
 - [Clone to container](#clone-to-container)
 - [Dev mode (scratch databases in Docker)](#dev-mode-scratch-databases-in-docker)
 - [Command-line flags](#command-line-flags)
@@ -53,6 +54,7 @@ run in an audit log.
 | **Smart statement splitting** | Correctly handles `;` inside strings, comments, quoted identifiers and Postgres `$$` function bodies, plus MySQL `DELIMITER` and SQL Server `GO`. Preview the split before running. |
 | **Pre-DDL backups** | Optionally run `pg_dump` (schema only and/or full) immediately before applying DDL. If a backup fails, the DDL is not run. |
 | **Audit history** | Every execution, with its SQL, options, per-database outcome and backup files, is appended to a JSON-lines log and shown on a *History* tab. |
+| **Dumps on demand** | Dump any configured Postgres database (schema only, or schema + data) from the **Dump** tab, without running any DDL. |
 | **Clone to container** | Copy any configured Postgres database (schema only, or schema + data) into a persistent local Docker container, with a matching Postgres version and a ready-to-use connection string, for development and testing. |
 | **Dev mode** | `-dev` starts a throwaway Postgres container with scratch `app_dev` / `app_test` / `app_prod` databases, optionally seeded from a production dump, for rehearsing changes safely. |
 | **Single binary** | The web UI is embedded. No runtime dependencies besides the database drivers compiled in (Postgres, MySQL/MariaDB, SQL Server). |
@@ -229,6 +231,7 @@ Full reference: [docs/configuration.md](docs/configuration.md).
    (autocommit mode)"*), backup files, and a per-statement breakdown.
 5. **History** tab: the last 100 runs with outcome chips per database. Expand to
    see the SQL and **Load into editor** to re-run it (e.g. on a database you skipped).
+6. **Dump** tab: dump one database's schema, or schema + data, right now (see [Dumps on demand](#dumps-on-demand)).
 
 ### A typical schema-sync workflow
 
@@ -259,6 +262,21 @@ For each database, immediately before its DDL runs, DDL Runner calls `pg_dump`:
 - Dumps are never deleted automatically. Prune `backups/` yourself.
 
 If `pg_dump` can't be found, the backup options are disabled in the UI with the reason.
+
+---
+
+## Dumps on demand
+
+The **Dump** tab runs `pg_dump` on one database whenever you like, with no DDL involved. Pick a
+database, choose **Schema only** or **Schema + data**, and click **Dump**.
+
+- Files go to the same place, with the same names and formats, as [pre-DDL backups](#pre-ddl-backups)
+  (`backups/<db>/<YYYYMMDD-HHMMSS>_<db>_schema.sql` or `…_full.dump`), so they can be restored the same way
+  or used as a `-dev-seed`.
+- **Protected** databases ask you to type the database's name first (enforced by the server), as for clones.
+- One dump at a time; it keeps going if you close the tab, and is bounded by `backup_timeout`.
+- Every dump, successful or not, is recorded in the history log.
+- Postgres only; needs `pg_dump`. API: `POST /api/dumps` ([docs/api.md](docs/api.md)).
 
 ---
 

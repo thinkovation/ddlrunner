@@ -350,3 +350,91 @@ func readFile(t *testing.T, path string) string {
 	}
 	return string(b)
 }
+
+func dumpReq(t *testing.T, s *Server, body map[string]any) (DumpResult, *httptest.ResponseRecorder) {
+	t.Helper()
+	rec := do(t, s, "POST", "/api/dumps", body)
+	var res DumpResult
+	if rec.Code == http.StatusOK {
+		if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil {
+			t.Fatalf("decode: %v: %s", err, rec.Body)
+		}
+	}
+	return res, rec
+}
+
+func TestDumpOnDemand(t *testing.T) {
+	s, fb := newTestServer(t)
+	res, rec := dumpReq(t, s, map[string]any{"database": "dev", "kind": "full"})
+	if rec.Code != http.StatusOK || res.Database != "dev" || res.Kind != BackupFull || res.File == "" || res.Error != "" {
+		t.Fatalf("got %d %+v: %s", rec.Code, res, rec.Body)
+	}
+	if strings.Join(fb.dumps, ",") != "dev:full" {
+		t.Errorf("dumps = %v", fb.dumps)
+	}
+	entries, err := s.history.Recent(10)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("history: %v %+v", err, entries)
+	}
+	e := entries[0]
+	if e.Kind != KindDump || e.DumpKind != BackupFull || e.Interrupted || len(e.Results) != 1 ||
+		e.Results[0].Status != StatusSuccess || len(e.Results[0].Backups) != 1 {
+		t.Errorf("history entry = %+v", e)
+	}
+}
+
+func TestDumpFailureIsRecorded(t *testing.T) {
+	s, fb := newTestServer(t)
+	fb.dumpFail["test"] = true
+	res, rec := dumpReq(t, s, map[string]any{"database": "test", "kind": "schema"})
+	if rec.Code != http.StatusOK || res.Error == "" {
+		t.Fatalf("got %d %+v", rec.Code, res)
+	}
+	entries, _ := s.history.Recent(10)
+	if len(entries) != 1 || entries[0].Results[0].Status != StatusFailed {
+		t.Errorf("history = %+v", entries)
+	}
+}
+
+func TestDumpValidation(t *testing.T) {
+	dbs := []DatabaseConfig{
+		{Name: "dev", Driver: "postgres", DSN: "postgres://u@127.0.0.1:1/dev"},
+		{Name: "production", Driver: "postgres", DSN: "postgres://u@127.0.0.1:1/prod", Protected: true},
+		{Name: "my", Driver: "mysql", DSN: "u:p@tcp(127.0.0.1:1)/x"},
+	}
+	cases := map[string]struct {
+		body map[string]any
+		code int
+	}{
+		"unknown db":             {map[string]any{"database": "nope", "kind": "schema"}, 400},
+		"bad kind":               {map[string]any{"database": "dev", "kind": "data"}, 400},
+		"mysql":                  {map[string]any{"database": "my", "kind": "schema"}, 400},
+		"protected, no confirm":  {map[string]any{"database": "production", "kind": "schema"}, 400},
+		"protected, wrong name":  {map[string]any{"database": "production", "kind": "full", "confirmation": "dev"}, 400},
+		"protected, confirmed":   {map[string]any{"database": "production", "kind": "full", "confirmation": "production"}, 200},
+		"unprotected, no prompt": {map[string]any{"database": "dev", "kind": "schema"}, 200},
+	}
+	for name, c := range cases {
+		s, fb := newTestServer(t, dbs...)
+		_, rec := dumpReq(t, s, c.body)
+		if rec.Code != c.code {
+			t.Errorf("%s: got %d, want %d: %s", name, rec.Code, c.code, rec.Body)
+		}
+		if c.code != 200 && len(fb.dumps) != 0 {
+			t.Errorf("%s: dump ran despite rejection: %v", name, fb.dumps)
+		}
+	}
+}
+
+func TestDumpOneAtATime(t *testing.T) {
+	s, _ := newTestServer(t)
+	s.dumpMu.Lock()
+	if !s.Busy() {
+		t.Error("Busy() should be true while a dump is running")
+	}
+	_, rec := dumpReq(t, s, map[string]any{"database": "dev", "kind": "schema"})
+	s.dumpMu.Unlock()
+	if rec.Code != http.StatusConflict {
+		t.Errorf("got %d, want 409", rec.Code)
+	}
+}

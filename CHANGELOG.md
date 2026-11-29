@@ -24,5 +24,8 @@ All notable changes to this project are documented here. The format is based on
 - Protection against cross-site requests (CSRF) and DNS rebinding; security headers; refusal to listen
   on non-loopback addresses unless `allow_remote` is set.
 - `-version` flag.
+- **Dump** tab and `POST /api/dumps`: dump one Postgres database (schema only, or schema + data) on
+  demand, outside any DDL run. Protected databases need a typed confirmation; every dump is recorded in
+  history (`kind: dump`).
 - `PORT` setting (environment / `.env`); default port is now 8970. If the port is in use, the next 5
   ports are tried before startup fails. `-addr` stays exact (no fallback).

@@ -13,6 +13,7 @@ const (
 	KindExecute     = "execute"
 	KindClone       = "clone"
 	KindCloneRemove = "clone_remove"
+	KindDump        = "dump" // on-demand pg_dump, outside any DDL run
 
 	EventStarted  = "started"
 	EventFinished = "finished"
@@ -35,6 +36,7 @@ type HistoryEntry struct {
 	Databases   []string          `json:"databases,omitempty"` // targets, recorded at start
 	Results     []HistoryDBResult `json:"results,omitempty"`
 	Clone       *HistoryClone     `json:"clone,omitempty"`
+	DumpKind    string            `json:"dump_kind,omitempty"`   // KindDump: BackupSchema or BackupFull
 	Interrupted bool              `json:"interrupted,omitempty"` // set by Recent(), never stored
 }
 

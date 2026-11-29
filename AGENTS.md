@@ -71,7 +71,8 @@ If a change touches any of these, call it out explicitly and test it.
     JSON-only POSTs, security headers. Don't register routes that bypass it.
 15. **No transaction-control statements in transaction/dry-run mode** (`TransactionControl`), and the
     runner's after-each-statement transaction check stays in place.
-16. **Clones:** protected sources need a typed confirmation; images must pass `imageAllowed`.
+16. **Clones and on-demand dumps:** protected sources need a typed confirmation (enforced server-side);
+    clone images must pass `imageAllowed`.
 17. **Child processes get `childEnv()`**, never `os.Environ()` directly; passwords go via environment
     variables, never argv (Docker: `-e NAME` without a value).
 18. **Audit first:** write the `started` history record before acting, `finished` after.

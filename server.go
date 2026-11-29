@@ -30,6 +30,7 @@ type Server struct {
 	clones  *Cloner
 	devMode string     // non-empty in -dev mode: description shown as a UI banner
 	runMu   sync.Mutex // only one DDL run at a time
+	dumpMu  sync.Mutex // only one on-demand dump at a time
 
 	// Seams for tests; default to the real implementations.
 	run  func(ctx context.Context, db *sql.DB, dc DatabaseConfig, script string, opts RunOptions) DatabaseResult
@@ -66,6 +67,10 @@ func (s *Server) Busy() bool {
 		return true
 	}
 	s.runMu.Unlock()
+	if !s.dumpMu.TryLock() {
+		return true
+	}
+	s.dumpMu.Unlock()
 	return s.clones.Busy()
 }
 
@@ -94,6 +99,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/databases/{name}/ping", s.handlePing)
 	mux.HandleFunc("POST /api/split", s.handleSplit)
 	mux.HandleFunc("POST /api/execute", s.handleExecute)
+	mux.HandleFunc("POST /api/dumps", s.handleDump)
 	mux.HandleFunc("GET /api/history", s.handleHistory)
 	mux.HandleFunc("GET /api/clones", s.handleClones)
 	mux.HandleFunc("POST /api/clones", s.handleCloneCreate)
@@ -335,6 +341,77 @@ func (s *Server) runBackups(ctx context.Context, dc DatabaseConfig, kinds []stri
 		}
 	}
 	return out, ""
+}
+
+type dumpRequest struct {
+	Database string `json:"database"`
+	Kind     string `json:"kind"` // BackupSchema or BackupFull
+	// Confirmation must be the database's name (typed by the user) if it is protected.
+	Confirmation string `json:"confirmation"`
+}
+
+// DumpResult is the response to POST /api/dumps.
+type DumpResult struct {
+	Database string `json:"database"`
+	BackupResult
+}
+
+// handleDump runs pg_dump on one database on demand, with no DDL involved.
+// The file goes to backup_dir, named like a pre-DDL backup.
+func (s *Server) handleDump(w http.ResponseWriter, r *http.Request) {
+	var req dumpRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request: "+err.Error())
+		return
+	}
+	dc, _, ok := s.lookup(req.Database)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "unknown database: "+req.Database)
+		return
+	}
+	if req.Kind != BackupSchema && req.Kind != BackupFull {
+		writeError(w, http.StatusBadRequest, `kind must be "schema" or "full"`)
+		return
+	}
+	if dc.Dialect() != DialectPostgres {
+		writeError(w, http.StatusBadRequest, "dumps are only supported for postgres databases")
+		return
+	}
+	// Same rule as clones: copying a protected database off its server needs a typed confirmation.
+	if dc.Protected && req.Confirmation != dc.Name {
+		writeError(w, http.StatusBadRequest, "database "+dc.Name+" is protected: confirmation required")
+		return
+	}
+	if !s.dumpMu.TryLock() {
+		writeError(w, http.StatusConflict, "another dump is already in progress")
+		return
+	}
+	defer s.dumpMu.Unlock()
+
+	stamp := time.Now()
+	entry := HistoryEntry{
+		ID: randomHex(8), Kind: KindDump, Event: EventStarted, Time: stamp.UTC(), RemoteAddr: r.RemoteAddr,
+		Databases: []string{dc.Name}, DumpKind: req.Kind,
+	}
+	if err := s.history.Append(entry); err != nil {
+		log.Printf("WARNING: could not write history: %v", err)
+	}
+
+	// Detached from the request: a closed tab shouldn't leave a half-written dump.
+	// Bounded by backup_timeout inside the dump.
+	br := s.dump(context.WithoutCancel(r.Context()), dc, req.Kind, stamp)
+	log.Printf("dump db=%s kind=%s file=%q bytes=%d err=%q", dc.Name, req.Kind, br.File, br.SizeBytes, br.Error)
+
+	status := StatusSuccess
+	if br.Error != "" {
+		status = StatusFailed
+	}
+	entry.Event, entry.Time = EventFinished, time.Now().UTC()
+	entry.Results = []HistoryDBResult{{Database: dc.Name, Status: status, Error: br.Error, Backups: []BackupResult{br}}}
+	if err := s.history.Append(entry); err != nil {
+		log.Printf("WARNING: could not write history: %v", err)
+	}
+	writeJSON(w, http.StatusOK, DumpResult{Database: dc.Name, BackupResult: br})
 }
 
 func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {

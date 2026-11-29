@@ -30,7 +30,7 @@ DROP VIEW IF EXISTS v_old_report;
 ### 2. Rehearse in dev mode
 
 ```bash
-# take a fresh full dump of production to rehearse against (see Backups below), then:
+# take a fresh full dump of production to rehearse against (Dump tab → production → Schema + data), then:
 ddlrunner -dev -dev-image postgres:16-alpine -dev-seed backups/production/<stamp>_production_full.dump
 ```
 
@@ -96,6 +96,9 @@ Keep these in their own script, so a failure doesn't leave a mixed transactional
 |---|---|---|
 | Dump schema | `backups/<db>/<YYYYMMDD-HHMMSS>_<db>_schema.sql` | Plain SQL, schema only |
 | Dump full database | `backups/<db>/<YYYYMMDD-HHMMSS>_<db>_full.dump` | `pg_dump` custom format (compressed) |
+
+The **Dump** tab writes the same files on demand, outside any DDL run (one database at a time; protected
+databases need their name typed). Use it for a fresh `-dev-seed`, or for a schema snapshot to compare.
 
 Files from the same run share a timestamp (local time). If a file with that name already exists (two runs
 in the same second), a `-2`, `-3`, … suffix is added, so an earlier backup is never overwritten. Paths are shown in the results

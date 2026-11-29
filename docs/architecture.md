@@ -93,7 +93,7 @@ sequenceDiagram
         M->>C: LoadConfig(path) → finalize()
     end
     M->>S: NewServer(cfg): sql.Open per DB (lazy), NewBackuper (find pg_dump)
-    M->>H: ListenAndServe (goroutine)
+    M->>H: Serve on a listener bound before NewServer (PORT / next free port, see listen.go)
     M->>M: wait for serve error or signal
     M->>H: Shutdown: waits (no deadline) for an in-flight run and clone builds; 2nd Ctrl+C force-quits
     M->>M: deferred: srv.Close, DevEnv.Stop
@@ -160,6 +160,7 @@ Details:
 | `GET /api/databases` | Configured databases (name, driver, protected, description). **DSNs are never serialised** (`json:"-"`). |
 | `GET /api/databases/{name}/ping` | `PingContext` with a 5 s timeout. |
 | `POST /api/split` | Runs the splitter for each selected database's dialect. No database access. |
+| `POST /api/dumps` | On-demand `pg_dump` of one database via the same `dump` seam as pre-DDL backups. Validates, checks the protected confirmation, takes `dumpMu`, writes `started`/`finished` history (`kind: dump`), detached from the request. |
 | `GET /api/history` | Newest 100 history entries, newest first. |
 | `GET/POST /api/clones`, `DELETE /api/clones/{name}` | List, start (async, `202`) and remove clones. See below. |
 
@@ -224,6 +225,7 @@ knows about HTTP status codes (`writeErr` / `statusFor`).
 |---|---|
 | `*sql.DB` pools | Safe for concurrent use; `SetMaxOpenConns(4)`, idle connections closed after 5 min. Pings can run during an execution. |
 | DDL executions | `Server.runMu` (`TryLock`). One at a time per process. **Not** coordinated across multiple processes or machines. |
+| On-demand dumps | `Server.dumpMu` (`TryLock` → `409`). One at a time; independent of `runMu` and clones. Counted by `Busy()`. |
 | History file | `History.mu` serialises append and read within the process. |
 | Clone jobs | `Cloner.mu` guards the in-memory job map; one build per source at a time (`409` otherwise). Builds run in their own goroutines, independent of DDL runs. |
 | Config | Read-only after startup. |
