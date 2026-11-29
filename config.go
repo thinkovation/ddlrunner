@@ -13,7 +13,8 @@ import (
 
 // Config is the top-level structure of connections.yaml.
 type Config struct {
-	// Listen is the address the web server binds to. Defaults to 127.0.0.1:8080.
+	// Listen is the address the web server binds to. Defaults to 127.0.0.1:8970.
+	// The PORT environment variable (e.g. from .env) overrides its port.
 	Listen string `yaml:"listen"`
 	// RunTimeout bounds running the whole script against one database (e.g. "5m").
 	RunTimeout string `yaml:"run_timeout"`
@@ -100,7 +101,7 @@ func LoadConfig(path string) (*Config, error) {
 // finalize applies defaults, expands ${VAR} in DSNs and validates the config.
 func (cfg *Config) finalize() (err error) {
 	if cfg.Listen == "" {
-		cfg.Listen = "127.0.0.1:8080"
+		cfg.Listen = defaultListen
 	}
 	if cfg.HistoryFile == "" {
 		cfg.HistoryFile = "ddl_history.jsonl"

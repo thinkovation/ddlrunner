@@ -22,7 +22,7 @@ func TestLoadConfigDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Listen != "127.0.0.1:8080" || cfg.HistoryFile != "ddl_history.jsonl" || cfg.BackupDir != "backups" ||
+	if cfg.Listen != "127.0.0.1:8970" || cfg.HistoryFile != "ddl_history.jsonl" || cfg.BackupDir != "backups" ||
 		cfg.timeout != 5*time.Minute || cfg.backupTimeout != 30*time.Minute {
 		t.Errorf("defaults = %+v", cfg)
 	}

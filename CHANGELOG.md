@@ -24,3 +24,5 @@ All notable changes to this project are documented here. The format is based on
 - Protection against cross-site requests (CSRF) and DNS rebinding; security headers; refusal to listen
   on non-loopback addresses unless `allow_remote` is set.
 - `-version` flag.
+- `PORT` setting (environment / `.env`); default port is now 8970. If the port is in use, the next 5
+  ports are tried before startup fails. `-addr` stays exact (no fallback).

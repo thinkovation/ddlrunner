@@ -102,7 +102,7 @@ cp .env.example .env
 
 # 3. Run
 ddlrunner
-#    open http://127.0.0.1:8080
+#    open http://127.0.0.1:8970  (PORT in .env; the next 5 ports are tried if busy)
 ```
 
 Want to try it without touching any real database? Start Docker and run:
@@ -116,7 +116,7 @@ ddlrunner -dev
 ## Configuration (`connections.yaml`)
 
 ```yaml
-listen: 127.0.0.1:8080          # no authentication: keep this on localhost
+listen: 127.0.0.1:8970          # no authentication: keep this on localhost
 run_timeout: 5m                 # max time for a whole script on one database
 history_file: ddl_history.jsonl # audit log of every execution
 
@@ -144,7 +144,7 @@ databases:                      # executed in THIS order: keep production last
 
 | Key | Default | Description |
 |---|---|---|
-| `listen` | `127.0.0.1:8080` | Address the web server binds to. |
+| `listen` | `127.0.0.1:8970` | Address the web server binds to. The `PORT` environment variable (e.g. in `.env`) overrides the port. If the port is busy, the next 5 are tried (8970 → 8971 … 8975) before startup fails. |
 | `run_timeout` | `5m` | Upper bound for running the *whole* script against *one* database (formerly `statement_timeout`, still accepted). Go duration syntax (`90s`, `10m`, `1h`). |
 | `history_file` | `ddl_history.jsonl` | Append-only audit log. |
 | `backup_dir` | `backups` | Where pre-DDL dumps are written. |
@@ -333,7 +333,7 @@ to match your production major version.
 | `-version` | | Print the version and exit. |
 | `-config` | `connections.yaml` | Config file path (ignored with `-dev`). |
 | `-env-file` | `.env` next to the config | `KEY=value` file loaded into the environment at startup. Existing env vars win. |
-| `-addr` | *(from config)* | Listen address override, e.g. `127.0.0.1:9000`. |
+| `-addr` | *(from config / `PORT`)* | Exact listen address, e.g. `127.0.0.1:9000`. Overrides `listen` and `PORT`; no fallback to the next port. |
 | `-pg-dump` | *(auto)* | `pg_dump` path for backups (overrides `pg_dump_path`). |
 | `-dev` | `false` | Dev mode: scratch databases in Docker. |
 | `-dev-image` | `postgres:16-alpine` | Image for dev mode. |
@@ -390,7 +390,7 @@ See [docs/design.md](docs/design.md#security-model) for the full security model.
 |---|---|
 | `request rejected: unexpected Host "…"` (403) | Open DDL Runner as `http://127.0.0.1:<port>` or `http://localhost:<port>`, or add the name to `allowed_hosts`. |
 | `statement 1 contains COMMIT, which would interfere with…` | Remove `BEGIN`/`COMMIT`/`ROLLBACK` from the script, or untick **Transaction** and **Dry run**. |
-| `refusing to listen on "0.0.0.0:8080"` | Use `127.0.0.1`, or set `allow_remote: true` (plus `allowed_hosts`) behind an authenticating proxy. |
+| `refusing to listen on "0.0.0.0:8970"` | Use `127.0.0.1`, or set `allow_remote: true` (plus `allowed_hosts`) behind an authenticating proxy. |
 | Clone: `image "…" is not allowed` | Add a pattern for it to `clone_images`, or leave *Image* blank. |
 | `go run main.go` → `undefined: LoadConfig`, `undefined: NewServer`, … | `go run main.go` compiles only that one file. Use `go run .` (all files in the folder), or build with `go build -o ddlrunner .`. |
 | `config: database "dev": environment variable(s) not set: DEV_DB_PASSWORD` | Add it to `.env` next to `connections.yaml`, or set it in the environment. |

@@ -13,7 +13,7 @@ cp connections.example.yaml connections.yaml
 ## Full example
 
 ```yaml
-listen: 127.0.0.1:8080
+listen: 127.0.0.1:8970
 run_timeout: 5m
 history_file: ddl_history.jsonl
 
@@ -42,10 +42,17 @@ databases:
 ## Top-level keys
 
 ### `listen`
-*Default:* `127.0.0.1:8080`
+*Default:* `127.0.0.1:8970`
 
 `host:port` for the web server. **There is no authentication**, so keep the host as
 `127.0.0.1` / `localhost` unless an authenticating proxy is in front. Overridden by `-addr`.
+
+**Port selection.** The `PORT` environment variable (usually set in `.env`) replaces the port in
+`listen`, keeping the host; it must be 1–65535. Without either, the port is `8970`. If the chosen
+port is already in use, DDL Runner tries the next 5 port numbers (8970 → 8971 … 8975), logs the one
+it picked (`port 8970 is in use; using 8971 instead`), and fails only if all 6 are busy. In dev mode
+the same applies to the default `127.0.0.1` address. `-addr` is exact: it overrides both `listen`
+and `PORT`, and fails immediately if that port is busy.
 
 ### `run_timeout`
 *Default:* `5m`
@@ -219,6 +226,8 @@ default `-config`, that's the working directory. `-env-file <path>` names a diff
 | Errors | A malformed line stops startup with the line number (values are never printed). |
 | Encoding | UTF-8; a leading BOM (as written by Notepad) is ignored. Multi-line values are not supported. |
 
+`.env` can also set `PORT` (web UI port, see [`listen`](#listen)).
+
 Template: `.env.example`. The real `.env` is git-ignored.
 
 Setting variables directly instead:
@@ -235,7 +244,7 @@ set PROD_DB_PASSWORD=...                           # cmd.exe
 |---|---|---|---|
 | `-config <path>` | `connections.yaml` | normal | Config file. |
 | `-env-file <path>` | `.env` beside the config | both | Load `KEY=value` lines into the environment (existing vars win). |
-| `-addr <host:port>` | from config / `127.0.0.1:8080` | both | Listen address. |
+| `-addr <host:port>` | from config / `PORT` / `127.0.0.1:8970` | both | Exact listen address. Overrides `listen` and `PORT`; no fallback to the next port. |
 | `-pg-dump <path>` | auto | both | `pg_dump` executable for backups. |
 | `-dev` | off | dev | Use scratch databases in Docker instead of the config. |
 | `-dev-image <image>` | `postgres:16-alpine` | dev | Postgres image. Match production's major version. |
